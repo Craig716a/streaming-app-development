@@ -3,7 +3,11 @@ import { useEffect } from 'react';
 const VIGNETTE_ZONE = '12156617';
 const VIGNETTE_SRC = 'https://n6wxm.com/vignette.min.js';
 const VIGNETTE_SCRIPT_ID = 'vignette-ad-script';
-const SHOW_INTERVAL_MS = 20000;
+const MIN_SHOW_DELAY_MS = 20000;
+const MAX_SHOW_DELAY_MS = 60000;
+
+const randomShowDelay = () =>
+  MIN_SHOW_DELAY_MS + Math.random() * (MAX_SHOW_DELAY_MS - MIN_SHOW_DELAY_MS);
 
 const showVignetteAd = () => {
   if (window.location.pathname === '/admin') return;
@@ -19,10 +23,20 @@ const showVignetteAd = () => {
 
 export default function VignetteAd() {
   useEffect(() => {
+    let timeout;
+
+    const scheduleNextAd = () => {
+      timeout = window.setTimeout(() => {
+        showVignetteAd();
+        scheduleNextAd();
+      }, randomShowDelay());
+    };
+
     showVignetteAd();
-    const interval = window.setInterval(showVignetteAd, SHOW_INTERVAL_MS);
+    scheduleNextAd();
+
     return () => {
-      window.clearInterval(interval);
+      window.clearTimeout(timeout);
       document.getElementById(VIGNETTE_SCRIPT_ID)?.remove();
     };
   }, []);
