@@ -7,7 +7,6 @@ import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import ScrollToTop from './components/ScrollToTop';
-import VignetteAd from '@/components/VignetteAd';
 import AppShell from '@/components/stream/AppShell';
 // Add page imports here
 import Home from '@/pages/Home';
@@ -93,7 +92,6 @@ function App() {
           <AuthenticatedApp />
         </Router>
         <Toaster />
-        <VignetteAd />
       </QueryClientProvider>
     </AuthProvider>
   )
