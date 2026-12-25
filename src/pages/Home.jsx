@@ -8,9 +8,12 @@ import PosterCard from '@/components/stream/PosterCard';
 import RecommendCard from '@/components/stream/RecommendCard';
 import ProviderRow from '@/components/stream/ProviderRow';
 import FeatureCarousel from '@/components/stream/FeatureCarousel';
+import Seo, { siteUrl } from '@/components/Seo';
 import useHomeData from '@/hooks/useHomeData';
 import useSaved from '@/hooks/useSaved';
 import { initialProviderRegion, uniqueTitles } from '@/lib/media';
+import { SITE_TITLE } from '@/lib/seo/catalog';
+import { homeHead } from '@/lib/seo/head';
 
 const homeCategories = ['Recommend', 'Reality-TV', 'Movies', 'TV Shows', 'Anime', 'Korean Dramas'];
 
@@ -68,6 +71,8 @@ export default function Home() {
 
   return (
     <div className="home-page">
+      <Seo page={homeHead(siteUrl())} />
+      <h1 className="sr-only">{SITE_TITLE}</h1>
       <div className="home-search-row">
         <form
           className="top-search"

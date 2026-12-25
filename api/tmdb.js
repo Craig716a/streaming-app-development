@@ -9,7 +9,7 @@ import {
   mapTitleProviders,
 } from "./shared/tmdb.js";
 
-const MEDIA_SORTS = ["popularity.desc", "release_date.desc", "vote_average.desc"];
+const MEDIA_SORTS = ["popularity.desc", "release_date.desc", "vote_average.desc", "vote_count.desc"];
 
 const toInt = (value, min, max, fallback) => {
   const parsed = Number(value);
@@ -96,6 +96,8 @@ export default async function (req, res) {
     if (action === "catalog") {
       const sortBy = MEDIA_SORTS.includes(payload.sortBy) ? payload.sortBy : "popularity.desc";
       const releaseDateLte = isoDate(payload.releaseDateLte);
+      const releaseDateGte = isoDate(payload.releaseDateGte);
+      const voteCountGte = toInt(payload.voteCountGte, 0, 1_000_000, 0) || undefined;
       const genreId = toInt(payload.genreId, 1, 100_000, 0);
       const year = toInt(payload.year, 1900, 2100, 0);
       const providerId = toInt(payload.watchProviderId, 1, 100_000, 0);
@@ -110,6 +112,9 @@ export default async function (req, res) {
         first_air_date_year: mediaType === "tv" && year ? year : undefined,
         "primary_release_date.lte": mediaType === "movie" ? releaseDateLte : undefined,
         "first_air_date.lte": mediaType === "tv" ? releaseDateLte : undefined,
+        "primary_release_date.gte": mediaType === "movie" ? releaseDateGte : undefined,
+        "first_air_date.gte": mediaType === "tv" ? releaseDateGte : undefined,
+        "vote_count.gte": voteCountGte,
         with_watch_providers: providerId || undefined,
         watch_region: providerId ? watchRegion || undefined : undefined,
         include_adult: "false",
