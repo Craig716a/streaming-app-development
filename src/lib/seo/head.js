@@ -89,7 +89,7 @@ const itemListLd = (siteUrl, { path, name, items }) => ({
     '@type': 'ListItem',
     position: index + 1,
     url: absolute(siteUrl, `/title/${item.mediaType}/${item.id}`),
-    name: item.name,
+    name: item.name || item.title,
   })),
 });
 

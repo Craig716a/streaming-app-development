@@ -8,9 +8,12 @@ import PosterCard from '@/components/stream/PosterCard';
 import RecommendCard from '@/components/stream/RecommendCard';
 import ProviderRow from '@/components/stream/ProviderRow';
 import FeatureCarousel from '@/components/stream/FeatureCarousel';
+import Seo, { siteUrl } from '@/components/Seo';
 import useHomeData from '@/hooks/useHomeData';
 import useSaved from '@/hooks/useSaved';
 import { initialProviderRegion, uniqueTitles } from '@/lib/media';
+import { GENRES, SITE_INTRO, SITE_TITLE } from '@/lib/seo/catalog';
+import { homeHead } from '@/lib/seo/head';
 
 const homeCategories = ['Recommend', 'Reality-TV', 'Movies', 'TV Shows', 'Anime', 'Korean Dramas'];
 
@@ -68,6 +71,8 @@ export default function Home() {
 
   return (
     <div className="home-page">
+      <Seo page={homeHead(siteUrl())} />
+      <h1 className="sr-only">{SITE_TITLE}</h1>
       <div className="home-search-row">
         <form
           className="top-search"
@@ -205,6 +210,43 @@ export default function Home() {
           </Link>
         </div>
         <ProviderRow providers={providers} />
+      </section>
+
+      <section className="home-browse-section" aria-labelledby="home-browse-heading">
+        <div className="section-toolbar">
+          <h2 id="home-browse-heading">Browse the catalogue</h2>
+          <Link to="/collections" className="text-link">
+            Collections <ChevronRight size={15} />
+          </Link>
+        </div>
+        <div className="seo-intro">
+          {SITE_INTRO.map((paragraph) => (
+            <p key={paragraph.slice(0, 32)}>{paragraph}</p>
+          ))}
+        </div>
+        <ul className="link-chip-row">
+          {GENRES.map((genre) => (
+            <li key={genre.slug}>
+              <Link to={`/genre/${genre.slug}`} className="link-chip">
+                {genre.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="text-link-row">
+          <Link to="/guides" className="link-chip">
+            Guides
+          </Link>
+          <Link to="/collections" className="link-chip">
+            Collections by year
+          </Link>
+          <Link to="/categories" className="link-chip">
+            All categories
+          </Link>
+          <Link to="/streaming" className="link-chip">
+            Streaming services
+          </Link>
+        </div>
       </section>
     </div>
   );

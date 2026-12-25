@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Seo, { siteUrl } from '@/components/Seo';
 import Breadcrumbs from '@/components/stream/Breadcrumbs';

@@ -58,9 +58,11 @@ export default function EpisodePicker({ seasons = [], season, seasonNumber, onSe
           <strong>
             {episode.episodeNumber}. {episode.name}
           </strong>
-          <button type="button" className="episode-detail-play" onClick={() => onPlay(selectedEpisode)}>
-            <Play size={12} fill="currentColor" /> Play
-          </button>
+          {onPlay ? (
+            <button type="button" className="episode-detail-play" onClick={() => onPlay(selectedEpisode)}>
+              <Play size={12} fill="currentColor" /> Play
+            </button>
+          ) : null}
           <span>{episode.runtime ? `${episode.runtime} min` : `Season ${seasonNumber}`} {episode.airDate ? `· ${episode.airDate}` : ''}</span>
         </div>
       ) : null}

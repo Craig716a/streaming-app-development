@@ -9,7 +9,9 @@ import PillRow from '@/components/stream/PillRow';
 import ProviderService from '@/components/stream/ProviderService';
 import { useCatalog, useProviders, useTrending } from '@/hooks/useTmdb';
 import useSaved from '@/hooks/useSaved';
+import Seo, { siteUrl } from '@/components/Seo';
 import { initialProviderRegion, localToday, posterUrl } from '@/lib/media';
+import { streamingHead } from '@/lib/seo/head';
 
 const charts = [
   { value: 'hot', label: 'Hot Chart' },
@@ -71,6 +73,7 @@ export default function Streaming() {
 
   return (
     <div className="page-wrap streaming-page">
+      <Seo page={streamingHead(siteUrl())} />
       <PageHeading title="Streaming" />
 
       <section className="provider-strip">
