@@ -60,6 +60,8 @@ export function mapMedia(value, fallbackType) {
     posterPath: nullableText(item.poster_path),
     backdropPath: nullableText(item.backdrop_path),
     voteAverage: num(item.vote_average),
+    voteCount: num(item.vote_count),
+    popularity: num(item.popularity),
     releaseDate: nullableText(item.release_date ?? item.first_air_date),
     genreIds: array(item.genre_ids).filter((id) => typeof id === "number"),
     originalLanguage: text(item.original_language, "en"),
