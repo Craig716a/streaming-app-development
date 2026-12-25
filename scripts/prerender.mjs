@@ -9,6 +9,10 @@
  *
  * Pages that cannot be fetched (TMDb hiccup, missing metadata) fall back to the SPA
  * rewrite, so a partial prerender never breaks the build.
+ *
+ * Titles that appear after this build are rendered on demand by api/title-page.js, which
+ * shares the title renderer in api/shared/title-page.js. The clean Vite shell is saved to
+ * dist/app-shell.txt so that function can wrap its pages in the same bundle.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +36,6 @@ import {
   collectionFilter,
   collectionStats,
   collectionsForGenre,
-  collectionsForTitle,
   relatedCollections,
 } from '../src/lib/seo/collections.js';
 import {
@@ -46,8 +49,8 @@ import {
   homeHead,
   siteUrlFor,
   streamingHead,
-  titleHead,
 } from '../src/lib/seo/head.js';
+import { renderShellHtml, renderTitlePage } from '../api/shared/title-page.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(rootDir, 'dist');
@@ -250,26 +253,18 @@ const pageHeading = (eyebrow, title) =>
 
 /* ---------------------------------------------------------------- html shell */
 
+const SHELL_FILE = 'app-shell.txt';
+
 let template = '';
 
 async function loadTemplate() {
   template = await readFile(path.join(distDir, 'index.html'), 'utf8');
+  // Keep the untouched Vite shell for the on-demand title function: buildHubs() overwrites
+  // dist/index.html with the prerendered home page further down.
+  await writeFile(path.join(distDir, SHELL_FILE), template);
 }
 
-function renderHtml({ head, body, state }) {
-  let html = template;
-  html = html.replace(/[ \t]*<title>[\s\S]*?<\/title>\r?\n?/i, '');
-  html = html.replace(/[ \t]*<meta\s+name="(?:description|robots)"[\s\S]*?\/?>\r?\n?/gi, '');
-  html = html.replace(/[ \t]*<meta\s+property="og:[^"]*"[\s\S]*?\/?>\r?\n?/gi, '');
-  html = html.replace(/[ \t]*<meta\s+name="twitter:[^"]*"[\s\S]*?\/?>\r?\n?/gi, '');
-  html = html.replace('</head>', `${head}\n  </head>`);
-  html = html.replace(/<div id="root">\s*<\/div>/, `<div id="root">${body}</div>`);
-  if (state) {
-    const payload = JSON.stringify(state).replace(/</g, '\\u003c');
-    html = html.replace('</body>', `<script>window.__PRERENDER_STATE__=${payload}</script>\n  </body>`);
-  }
-  return html;
-}
+const renderHtml = (options) => renderShellHtml(template, options);
 
 const written = [];
 
@@ -660,14 +655,6 @@ async function buildTitles() {
     titles,
     async (item) => {
       const genres = item.genreIds.map((id) => ({ id, name: GENRE_NAMES[id] })).filter((genre) => genre.name);
-      const genreNames = genres.map((genre) => genre.name);
-      const year = yearOf(item.releaseDate);
-      const label = item.mediaType === 'tv' ? 'TV Series' : 'Movie';
-      const synopsis =
-        item.overview ||
-        `${item.title}${year ? ` (${year})` : ''} is a ${item.mediaType === 'tv' ? 'series' : 'film'}${
-          genreNames.length ? ` in ${genreNames.join(', ')}` : ''
-        }. A synopsis has not been published for it yet — check the streaming providers on this page for where to watch.`;
 
       const seededTitle = {
         id: item.id,
@@ -692,51 +679,9 @@ async function buildTitles() {
         cast: [],
       };
 
-      const related = collectionsForTitle({
-        mediaType: item.mediaType,
-        genreIds: item.genreIds,
-        originalLanguage: item.originalLanguage,
-        releaseDate: item.releaseDate || '',
-      }).map((link) => ({ href: link.to, label: link.label }));
-
-      const body = `<div class="app-shell"><main class="main-content"><div class="title-page title-detail-page">${
-        item.backdropPath
-          ? `<div class="title-hero"><img src="${esc(posterUrl(item.backdropPath, 'w1280'))}" alt="" /></div>`
-          : ''
-      }<div class="title-detail-body">
-        ${breadcrumbs([
-          { href: '/', label: 'Home' },
-          { href: `/genre/${item.mediaType === 'tv' ? 'tv-shows' : 'movies'}`, label: item.mediaType === 'tv' ? 'TV Shows' : 'Movies' },
-          { label: item.title },
-        ])}
-        <div class="title-intro-label"><span>${item.mediaType === 'tv' ? 'TV SERIES' : 'MOVIE'}</span></div>
-        <h1 class="title-detail-name">${esc(item.title)}</h1>
-        <p class="title-detail-meta">${esc(year || '—')} <i></i> ${esc(genreNames.join(' / ') || label)}${
-          item.voteAverage ? ` <i></i> TMDb ${item.voteAverage.toFixed(1)}` : ''
-        }</p>
-        <section class="title-synopsis"><h2>Synopsis</h2><p>${esc(synopsis)}</p>
-          <dl class="title-facts">
-            <div><dt>Release year</dt><dd>${esc(year || 'Announced')}</dd></div>
-            <div><dt>Type</dt><dd>${label}</dd></div>
-            ${genreNames.length ? `<div><dt>Genres</dt><dd>${esc(genreNames.join(', '))}</dd></div>` : ''}
-            ${item.voteAverage ? `<div><dt>TMDb rating</dt><dd>${item.voteAverage.toFixed(1)} / 10</dd></div>` : ''}
-          </dl>
-        </section>
-        <section class="title-providers"><div class="title-provider-heading"><h2>Where to watch</h2></div><p class="provider-watch-note">Official streaming availability for ${esc(
-          item.title,
-        )} by region is loaded on this page from TMDb, with subscription, rental and purchase options listed separately.</p></section>
-        ${relatedBlock('Browse related pages', related)}
-      </div></div></main></div>`;
-
-      const head = titleHead(seededTitle, siteUrl);
-
       await writeRoute(
         `/title/${item.mediaType}/${item.id}`,
-        renderHtml({
-          head: headToHtml(head, { siteUrl }),
-          body,
-          state: { queries: [{ key: ['tmdb', 'title', { mediaType: item.mediaType, id: item.id }], data: seededTitle, stale: true }] },
-        }),
+        renderTitlePage({ template, title: seededTitle, siteUrl }),
       );
 
       done += 1;
@@ -756,7 +701,10 @@ async function writeSitemaps() {
     .join('\n');
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
   await writeFile(path.join(distDir, 'sitemap.xml'), sitemap);
-  await writeFile(path.join(distDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`);
+  await writeFile(
+    path.join(distDir, 'robots.txt'),
+    `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\nSitemap: ${siteUrl}/api/sitemap-fresh\n`,
+  );
   return urls.length;
 }
 

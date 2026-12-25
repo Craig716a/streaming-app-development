@@ -4,5 +4,16 @@
   "outputDirectory": "dist",
   "installCommand": "npm ci",
   "cleanUrls": true,
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "functions": {
+    "api/title-page.js": {
+      "includeFiles": "dist/app-shell.txt"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/title/:mediaType(movie|tv)/:id(\\d{1,8})",
+      "destination": "/api/title-page?mediaType=:mediaType&id=:id"
+    },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
