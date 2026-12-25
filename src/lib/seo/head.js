@@ -48,7 +48,7 @@ const organizationLd = (siteUrl) => ({
   '@id': `${siteUrl}/#organization`,
   name: SITE_NAME,
   url: `${siteUrl}/`,
-  logo: absolute(siteUrl, '/icon.svg'),
+  logo: absolute(siteUrl, '/icon-512.png'),
 });
 
 const websiteLd = (siteUrl) => ({

@@ -666,10 +666,6 @@ a.provider-link:hover { transform: translateY(-2px); color: #fff; }
 .not-found-page h1 { margin: 0 0 10px; font: 700 clamp(25px, 4vw, 34px)/1.1 var(--app-font-serif); letter-spacing: -1px; }
 .not-found-page .muted { max-width: 540px; margin: 0; }
 
-.home-browse-section { margin-top: 32px; padding-top: 4px; border-top: 1px solid var(--line); }
-.home-browse-section .seo-intro { margin-top: 4px; }
-.home-browse-section .link-chip-row, .home-browse-section .text-link-row { margin-top: 14px; }
-
 @media (min-width: 651px) {
   .title-hero { border-radius: 6px; }
   .title-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
