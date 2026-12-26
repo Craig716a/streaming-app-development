@@ -48,7 +48,7 @@ const organizationLd = (siteUrl) => ({
   '@id': `${siteUrl}/#organization`,
   name: SITE_NAME,
   url: `${siteUrl}/`,
-  logo: absolute(siteUrl, '/icon-512.png'),
+  logo: absolute(siteUrl, '/icon.svg'),
 });
 
 const websiteLd = (siteUrl) => ({
@@ -89,7 +89,7 @@ const itemListLd = (siteUrl, { path, name, items }) => ({
     '@type': 'ListItem',
     position: index + 1,
     url: absolute(siteUrl, `/title/${item.mediaType}/${item.id}`),
-    name: item.name || item.title,
+    name: item.name,
   })),
 });
 

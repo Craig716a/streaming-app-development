@@ -2,12 +2,12 @@ export const SITE_NAME = 'RebelStream';
 export const DEFAULT_SITE_URL = 'https://streaming-app-development.vercel.app';
 export const SITE_LOCALE = 'en_US';
 
-export const SITE_TITLE = 'RebelStream – Find Where to Watch Movies, TV Shows, Cartoons & Anime';
+export const SITE_TITLE = 'RebelStream – Watch Movies, TV Shows, Cartoons & Anime Online';
 export const SITE_DESCRIPTION =
-  'Explore movies, TV shows, cartoons and anime on RebelStream. Browse genres, release years and streaming services, read synopses and cast lists, and see where each title is available to stream officially.';
+  'Explore movies, TV shows, cartoons and anime on RebelStream. Browse genres, release years and streaming providers to find something to watch.';
 export const SITE_INTRO = [
   'RebelStream is an online entertainment platform for movies, TV shows, cartoons and anime. Every title page brings together the synopsis, cast, seasons and episodes, genres and the streaming providers listed for your region, so you can decide what to watch without opening five other tabs.',
-  'Use the genre and discovery pages below to browse by mood and format, or open the catalogue to filter by year, genre and streaming service. When a title looks right, its page links straight to the official service that carries it in your region.',
+  'Use the genre and discovery pages below to browse by mood and format, or open the catalogue to filter by year, genre and streaming service. Playback opens right in the browser from the title page.',
 ];
 
 export const GENRES = [
