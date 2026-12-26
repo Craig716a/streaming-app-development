@@ -6,11 +6,7 @@ import QueryError from '@/components/stream/QueryError';
 import PosterGrid from '@/components/stream/PosterGrid';
 import PageHeading from '@/components/stream/PageHeading';
 import PillRow from '@/components/stream/PillRow';
-import RelatedLinks from '@/components/stream/RelatedLinks';
-import Seo, { siteUrl } from '@/components/Seo';
 import { useCatalog } from '@/hooks/useTmdb';
-import { GENRES } from '@/lib/seo/catalog';
-import { categoriesHead } from '@/lib/seo/head';
 
 const genres = [
   { id: 0, name: 'All' },
@@ -54,7 +50,6 @@ export default function Categories() {
 
   return (
     <div className="page-wrap categories-page">
-      <Seo page={categoriesHead(siteUrl())} />
       <PageHeading
         title="Categories"
         action={
@@ -128,19 +123,6 @@ export default function Categories() {
           </button>
         </div>
       ) : null}
-
-      <RelatedLinks
-        title="Browse by genre"
-        links={GENRES.map((entry) => ({ to: `/genre/${entry.slug}`, label: entry.name }))}
-      />
-      <RelatedLinks
-        title="Explore further"
-        links={[
-          { to: '/collections', label: 'Collections by year and decade' },
-          { to: '/guides', label: 'Discovery guides' },
-          { to: '/streaming', label: 'Streaming services' },
-        ]}
-      />
     </div>
   );
 }
