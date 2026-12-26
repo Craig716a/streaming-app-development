@@ -16,6 +16,7 @@ import Sharing from '@/pages/Sharing';
 import Me from '@/pages/Me';
 import Search from '@/pages/Search';
 import Title from '@/pages/Title';
+import Player from '@/pages/Player';
 import Genre from '@/pages/Genre';
 import Collection from '@/pages/Collection';
 import Guide from '@/pages/Guide';
@@ -83,6 +84,7 @@ const AuthenticatedApp = () => {
         <Route path="/guides" element={<GuidesHub />} />
         <Route path="/guides/:slug" element={<Guide />} />
       </Route>
+      <Route path="/player/:mediaType/:id/:season/:episode" element={<Player />} />
       <Route path="/admin" element={<Admin />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>

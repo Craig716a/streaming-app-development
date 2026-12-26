@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Bookmark, CircleHelp, Share2 } from 'lucide-react';
+import { Bookmark, CircleHelp, Share2 } from 'lucide-react';
 import Seo, { siteUrl } from '@/components/Seo';
 import Breadcrumbs from '@/components/stream/Breadcrumbs';
 import LoadingGrid from '@/components/stream/LoadingGrid';
 import QueryError from '@/components/stream/QueryError';
 import EmptyState from '@/components/stream/EmptyState';
 import PosterCard from '@/components/stream/PosterCard';
+import TitlePlayer from '@/components/stream/TitlePlayer';
 import EpisodePicker from '@/components/stream/EpisodePicker';
 import TitleProviders from '@/components/stream/TitleProviders';
 import CastRow from '@/components/stream/CastRow';
@@ -14,7 +15,7 @@ import RelatedLinks from '@/components/stream/RelatedLinks';
 import { useRecommendations, useSeason, useTitle, useTitleProviders } from '@/hooks/useTmdb';
 import useLocalData from '@/hooks/useLocalData';
 import useWatchProgress from '@/hooks/useWatchProgress';
-import { BACKDROP_SIZE, initialProviderRegion, posterUrl, yearOf } from '@/lib/media';
+import { initialProviderRegion, yearOf } from '@/lib/media';
 import { collectionsForTitle } from '@/lib/seo/collections';
 import { notFoundHead, titleHead } from '@/lib/seo/head';
 
@@ -40,6 +41,7 @@ export default function Title() {
 
   const [seasonNumber, setSeasonNumber] = useState(1);
   const [selectedEpisode, setSelectedEpisode] = useState(1);
+  const [track, setTrack] = useState('cinesrc');
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
@@ -104,6 +106,9 @@ export default function Title() {
   }
 
   const favorite = favorites.some((item) => item.id === title.id && item.mediaType === title.mediaType);
+  const activePlayer = track;
+  const play = (episodeNumber = selectedEpisode) =>
+    navigate(`/player/${mediaType}/${id}/${selectedSeason}/${episodeNumber}?player=${activePlayer}`);
   const regionList = providers.data || [];
   const activeRegion = regionList.some((region) => region.iso3166_1 === regionCode)
     ? regionCode
@@ -134,14 +139,7 @@ export default function Title() {
     <div className="title-page title-detail-page">
       <Seo page={titleHead(title, siteUrl())} />
 
-      <div className={title.backdropPath ? 'title-hero' : 'title-hero title-hero-empty'}>
-        {title.backdropPath ? (
-          <img src={posterUrl(title.backdropPath, BACKDROP_SIZE)} alt="" loading="eager" />
-        ) : null}
-        <button type="button" className="title-player-back" onClick={() => navigate(-1)} aria-label="Go back">
-          <ArrowLeft size={19} />
-        </button>
-      </div>
+      <TitlePlayer mediaType={mediaType} id={id} seasonNumber={selectedSeason} episodeNumber={selectedEpisode} player={activePlayer} />
 
       <div className="title-detail-body">
         <Breadcrumbs
@@ -196,6 +194,21 @@ export default function Title() {
           </form>
         ) : null}
 
+        <div className="audio-track-row">
+          <span>Servers</span>
+          <div className="track-switch">
+            {[
+              { value: 'cinesrc', label: 'Server 1' },
+              { value: 'vidspeed', label: 'Server 2' },
+              { value: 'vidspark', label: 'Server 3' },
+            ].map(({ value, label }) => (
+              <button key={value} type="button" className={track === value ? 'selected' : ''} onClick={() => setTrack(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <section className="title-synopsis">
           <h2>Synopsis</h2>
           <p>{title.overview || fallbackSynopsis}</p>
@@ -238,22 +251,18 @@ export default function Title() {
         </section>
 
         {mediaType === 'tv' ? (
-          <section className="title-episodes">
-            <div className="section-toolbar">
-              <h2>Episodes</h2>
-            </div>
-            <EpisodePicker
-              seasons={title.seasons || []}
-              season={season}
-              seasonNumber={selectedSeason}
-              onSeasonChange={(value) => {
-                setSeasonNumber(value);
-                setSelectedEpisode(1);
-              }}
-              selectedEpisode={selectedEpisode}
-              onSelectEpisode={setSelectedEpisode}
-            />
-          </section>
+          <EpisodePicker
+            seasons={title.seasons || []}
+            season={season}
+            seasonNumber={selectedSeason}
+            onSeasonChange={(value) => {
+              setSeasonNumber(value);
+              setSelectedEpisode(1);
+            }}
+            selectedEpisode={selectedEpisode}
+            onSelectEpisode={setSelectedEpisode}
+            onPlay={play}
+          />
         ) : null}
 
         <TitleProviders regions={providers.data} loading={providers.isLoading} regionCode={activeRegion} onRegionChange={setRegionCode} />
