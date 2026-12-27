@@ -5,7 +5,19 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const ADMIN_USER = 'rebelstream';
 const COOKIE = 'rebel_admin';
 
-async function ensureSchema() {
+let schemaReady = null;
+
+function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = createSchema().catch((error) => {
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
+async function createSchema() {
   await pool.query(`CREATE TABLE IF NOT EXISTS stream_analytics_events (
     id BIGSERIAL PRIMARY KEY,
     event_type TEXT NOT NULL,
@@ -43,6 +55,18 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString() || '{}');
 }
 
+function sameSecret(a, b) {
+  const left = crypto.createHash('sha256').update(String(a ?? '')).digest();
+  const right = crypto.createHash('sha256').update(String(b ?? '')).digest();
+  return crypto.timingSafeEqual(left, right);
+}
+
+function credentialsValid(input) {
+  const expected = process.env.ADMIN_PASSWORD;
+  if (!expected) return false;
+  return sameSecret(input.username, ADMIN_USER) && sameSecret(input.password, expected);
+}
+
 function token() {
   const value = `${ADMIN_USER}:${Date.now()}`;
   const signature = crypto.createHmac('sha256', process.env.BETTER_AUTH_SECRET).update(value).digest('hex');
@@ -57,7 +81,7 @@ function isAdmin(req) {
   const [user, timestamp, signature] = decoded.split(':');
   if (user !== ADMIN_USER || !timestamp || !signature || Date.now() - Number(timestamp) > 1000 * 60 * 60 * 24 * 7) return false;
   const expected = crypto.createHmac('sha256', process.env.BETTER_AUTH_SECRET).update(`${user}:${timestamp}`).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  return sameSecret(signature, expected);
 }
 
 function rangeStart(range) {
@@ -67,8 +91,14 @@ function rangeStart(range) {
 
 export default async function handler(req, res) {
   try {
-    await ensureSchema();
     const input = await body(req);
+    // Login only checks the credentials, so it still answers when the database is unreachable.
+    if (input.action === 'login') {
+      if (!credentialsValid(input)) return send(res, 401, { error: 'Invalid credentials' });
+      return send(res, 200, { ok: true }, { 'set-cookie': `${COOKIE}=${token()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800` });
+    }
+    if ((input.action === 'reset' || input.action === 'metrics') && !isAdmin(req)) return send(res, 401, { error: 'Unauthorized' });
+    await ensureSchema();
     if (input.action === 'event') {
       const visitorId = readCookie(req, 'stream_visitor') || crypto.randomUUID();
       const visitorCookie = `stream_visitor=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; Secure; SameSite=Lax`;
@@ -82,17 +112,12 @@ export default async function handler(req, res) {
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [input.eventType || 'visit', visitorId, input.titleId || null, input.titleName || null, input.mediaType || null, input.seasonNumber || null, input.episodeNumber || null, Math.max(0, Number(input.seconds) || 0), country, city]);
       return send(res, 200, { ok: true }, { 'set-cookie': visitorCookie });
     }
-    if (input.action === 'login') {
-      if (input.username !== ADMIN_USER || input.password !== process.env.ADMIN_PASSWORD) return send(res, 401, { error: 'Invalid credentials' });
-      return send(res, 200, { ok: true }, { 'set-cookie': `${COOKIE}=${token()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800` });
-    }
     if (input.action === 'reset') {
-      if (!isAdmin(req) || input.confirmation !== 'RESET_ANALYTICS') return send(res, 401, { error: 'Unauthorized' });
+      if (input.confirmation !== 'RESET_ANALYTICS') return send(res, 400, { error: 'Confirmation required' });
       await pool.query('TRUNCATE TABLE stream_analytics_events RESTART IDENTITY');
       return send(res, 200, { ok: true });
     }
     if (input.action === 'metrics') {
-      if (!isAdmin(req)) return send(res, 401, { error: 'Unauthorized' });
       const start = rangeStart(input.range);
       const params = [start];
       const totals = await pool.query(`SELECT COUNT(*) FILTER (WHERE event_type = 'visit')::int AS visits, COUNT(DISTINCT visitor_id)::int AS unique_users, COALESCE(SUM(seconds) FILTER (WHERE event_type = 'heartbeat'), 0)::int AS seconds FROM stream_analytics_events WHERE created_at >= $1`, params);
@@ -104,6 +129,9 @@ export default async function handler(req, res) {
     return send(res, 400, { error: 'Unknown action' });
   } catch (error) {
     console.error('[analytics]', error);
+    if (error?.code === '53000') {
+      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' });
+    }
     return send(res, 500, { error: 'Analytics unavailable' });
   }
 }
