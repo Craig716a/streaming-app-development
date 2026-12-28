@@ -19,7 +19,7 @@ import Title from '@/pages/Title';
 import Player from '@/pages/Player';
 import Admin from '@/pages/Admin';
 import History from '@/pages/History';
-import { trackEvent } from '@/lib/analytics';
+import { flushAnalytics, recordActiveSeconds, trackEvent } from '@/lib/analytics';
 import './admin.css';
 
 const AuthenticatedApp = () => {
@@ -27,13 +27,20 @@ const AuthenticatedApp = () => {
     if (window.location.pathname === '/admin') return undefined;
     trackEvent({ eventType: 'visit' });
     const recordActiveTime = () => {
-      if (document.visibilityState === 'visible') trackEvent({ eventType: 'heartbeat', seconds: 15 });
+      if (document.visibilityState === 'visible') recordActiveSeconds(15);
+    };
+    const flushOnExit = () => flushAnalytics({ beacon: true });
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushOnExit();
     };
     const interval = window.setInterval(recordActiveTime, 15000);
-    document.addEventListener('visibilitychange', recordActiveTime);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    window.addEventListener('pagehide', flushOnExit);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', recordActiveTime);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      window.removeEventListener('pagehide', flushOnExit);
+      flushOnExit();
     };
   }, []);
 
