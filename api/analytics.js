@@ -1,11 +1,28 @@
 import crypto from 'node:crypto';
 import { Pool } from 'pg';
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 2,
+  idleTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
+});
 const ADMIN_USER = 'rebelstream';
 const COOKIE = 'rebel_admin';
+const EVENT_TYPES = new Set(['visit', 'heartbeat', 'watch', 'progress']);
+const MAX_BATCH = 50;
+const QUOTA_BLOCK_MS = 10 * 60 * 1000;
 
 let schemaReady = null;
+let quotaBlockedUntil = 0;
+
+function quotaBlocked() {
+  return Date.now() < quotaBlockedUntil;
+}
+
+function noteDatabaseError(error) {
+  if (error?.code === '53000') quotaBlockedUntil = Date.now() + QUOTA_BLOCK_MS;
+}
 
 function ensureSchema() {
   if (!schemaReady) {
@@ -18,6 +35,11 @@ function ensureSchema() {
 }
 
 async function createSchema() {
+  const { rows } = await pool.query(`SELECT
+    to_regclass('public.stream_analytics_events') IS NOT NULL AS has_table,
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'stream_analytics_events' AND column_name = 'country_code') AS has_country,
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'stream_analytics_events' AND column_name = 'city') AS has_city`);
+  if (rows[0]?.has_table && rows[0]?.has_country && rows[0]?.has_city) return;
   await pool.query(`CREATE TABLE IF NOT EXISTS stream_analytics_events (
     id BIGSERIAL PRIMARY KEY,
     event_type TEXT NOT NULL,
@@ -34,6 +56,46 @@ async function createSchema() {
   await pool.query('ALTER TABLE stream_analytics_events ADD COLUMN IF NOT EXISTS country_code TEXT');
   await pool.query('ALTER TABLE stream_analytics_events ADD COLUMN IF NOT EXISTS city TEXT');
   await pool.query('CREATE INDEX IF NOT EXISTS stream_analytics_title_idx ON stream_analytics_events (title_id, created_at)');
+}
+
+const EVENT_COLUMNS = ['event_type', 'visitor_id', 'title_id', 'title_name', 'media_type', 'season_number', 'episode_number', 'seconds', 'country_code', 'city'];
+const EVENT_TYPES_SQL = ['text[]', 'text[]', 'text[]', 'text[]', 'text[]', 'int[]', 'int[]', 'int[]', 'text[]', 'text[]'];
+
+function toEvent(input, visitorId, location) {
+  if (!EVENT_TYPES.has(input?.eventType)) return null;
+  const wholeNumber = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.trunc(number) : null;
+  };
+  return {
+    event_type: input.eventType,
+    visitor_id: visitorId,
+    title_id: input?.titleId ? String(input.titleId) : null,
+    title_name: input?.titleName ? String(input.titleName).slice(0, 300) : null,
+    media_type: input?.mediaType ? String(input.mediaType) : null,
+    season_number: input?.seasonNumber != null && input.seasonNumber !== '' ? wholeNumber(input.seasonNumber) : null,
+    episode_number: input?.episodeNumber != null && input.episodeNumber !== '' ? wholeNumber(input.episodeNumber) : null,
+    seconds: Math.min(Math.max(Math.round(Number(input?.seconds) || 0), 0), 3600),
+    country_code: location.country,
+    city: location.city,
+  };
+}
+
+async function insertEvents(events) {
+  if (!events.length) return;
+  const values = EVENT_COLUMNS.map((column) => events.map((event) => event[column]));
+  const placeholders = EVENT_TYPES_SQL.map((type, index) => `$${index + 1}::${type}`).join(', ');
+  // Visits are deduplicated per visitor per day inside the insert so a page load
+  // costs a single round trip to the database.
+  await pool.query(
+    `INSERT INTO stream_analytics_events (${EVENT_COLUMNS.join(', ')})
+     SELECT ${EVENT_COLUMNS.join(', ')} FROM UNNEST(${placeholders}) AS incoming(${EVENT_COLUMNS.join(', ')})
+     WHERE NOT (incoming.event_type = 'visit' AND EXISTS (
+       SELECT 1 FROM stream_analytics_events existing
+       WHERE existing.event_type = 'visit' AND existing.visitor_id = incoming.visitor_id AND existing.created_at >= CURRENT_DATE
+     ))`,
+    values,
+  );
 }
 
 function readCookie(req, name) {
@@ -98,18 +160,21 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true }, { 'set-cookie': `${COOKIE}=${token()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800` });
     }
     if ((input.action === 'reset' || input.action === 'metrics') && !isAdmin(req)) return send(res, 401, { error: 'Unauthorized' });
+    if (quotaBlocked()) {
+      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' }, { 'retry-after': '3600' });
+    }
     await ensureSchema();
-    if (input.action === 'event') {
+    if (input.action === 'event' || input.action === 'events') {
       const visitorId = readCookie(req, 'stream_visitor') || crypto.randomUUID();
       const visitorCookie = `stream_visitor=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; Secure; SameSite=Lax`;
-      if (input.eventType === 'visit') {
-        const existing = await pool.query(`SELECT 1 FROM stream_analytics_events WHERE event_type = 'visit' AND visitor_id = $1 AND created_at >= CURRENT_DATE LIMIT 1`, [visitorId]);
-        if (existing.rowCount > 0) return send(res, 200, { ok: true, duplicate: true }, { 'set-cookie': visitorCookie });
-      }
-      const country = req.headers?.['x-vercel-ip-country'] || req.headers?.['x-country'] || 'Unknown';
-      const city = req.headers?.['x-vercel-ip-city'] || null;
-      await pool.query(`INSERT INTO stream_analytics_events (event_type, visitor_id, title_id, title_name, media_type, season_number, episode_number, seconds, country_code, city)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [input.eventType || 'visit', visitorId, input.titleId || null, input.titleName || null, input.mediaType || null, input.seasonNumber || null, input.episodeNumber || null, Math.max(0, Number(input.seconds) || 0), country, city]);
+      const location = {
+        country: req.headers?.['x-vercel-ip-country'] || req.headers?.['x-country'] || 'Unknown',
+        city: req.headers?.['x-vercel-ip-city'] || null,
+      };
+      const incoming = (Array.isArray(input.events) ? input.events : [input]).filter(Boolean).slice(0, MAX_BATCH);
+      const events = incoming.map((item) => toEvent(item, visitorId, location)).filter(Boolean);
+      if (!events.length) return send(res, 400, { error: 'No events' });
+      await insertEvents(events);
       return send(res, 200, { ok: true }, { 'set-cookie': visitorCookie });
     }
     if (input.action === 'reset') {
@@ -130,7 +195,8 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('[analytics]', error);
     if (error?.code === '53000') {
-      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' });
+      noteDatabaseError(error);
+      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' }, { 'retry-after': '3600' });
     }
     return send(res, 500, { error: 'Analytics unavailable' });
   }
