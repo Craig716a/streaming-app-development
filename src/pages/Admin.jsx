@@ -15,8 +15,13 @@ async function request(payload) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed');
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON responses mean the request never reached the analytics handler.
+  }
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data;
 }
 
@@ -37,7 +42,7 @@ export default function Admin() {
       setMetrics(await request({ action: 'metrics', range }));
       setError('');
     } catch (err) {
-      setLoggedIn(false);
+      if (err.message === 'Unauthorized') setLoggedIn(false);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -51,7 +56,14 @@ export default function Admin() {
   const resetAnalytics = async () => {
     if (!window.confirm('Clear all analytics collected before today? This cannot be undone.')) return;
     setResetting(true);
-    try { await request({ action: 'reset', confirmation: 'RESET_ANALYTICS' }); await loadMetrics(); } finally { setResetting(false); }
+    try {
+      await request({ action: 'reset', confirmation: 'RESET_ANALYTICS' });
+      await loadMetrics();
+    } catch (err) {
+      setError(err.message || 'Could not reset analytics.');
+    } finally {
+      setResetting(false);
+    }
   };
 
   const login = async (event) => {
@@ -60,8 +72,8 @@ export default function Admin() {
     try {
       await request({ action: 'login', ...credentials });
       setLoggedIn(true);
-    } catch {
-      setError('Invalid username or password.');
+    } catch (err) {
+      setError(err.message === 'Invalid credentials' ? 'Invalid username or password.' : err.message || 'Sign-in failed. Try again.');
     }
   };
 
@@ -89,6 +101,7 @@ export default function Admin() {
         <div><p className="eyebrow">RebelStream / Insights</p><h1>Analytics overview</h1><p className="admin-subtitle">{selectedRange.label} · live activity from your audience</p></div>
         <div className="admin-header-actions"><button className="admin-refresh" onClick={loadMetrics} disabled={loading} aria-label="Refresh metrics"><RefreshCw size={17} className={loading ? 'spin' : ''} /></button><button className="admin-reset" onClick={resetAnalytics} disabled={resetting}>Reset data</button><BarChart3 size={30} /></div>
       </div>
+      {error && <div className="admin-error" role="alert">{error}</div>}
       <div className="admin-ranges" role="tablist" aria-label="Analytics time range">{ranges.map((item) => <button type="button" key={item.value} className={range === item.value ? 'active' : ''} onClick={() => setRange(item.value)}>{item.label}</button>)}</div>
       <section className="admin-stats">
         <article><div className="stat-icon"><Eye size={17} /></div><span>Visitors</span><strong>{formatNumber(metrics?.visits)}</strong><small>{selectedRange.label.toLowerCase()}</small></article>
