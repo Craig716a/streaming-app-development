@@ -11,8 +11,18 @@ const ADMIN_USER = 'rebelstream';
 const COOKIE = 'rebel_admin';
 const EVENT_TYPES = new Set(['visit', 'heartbeat', 'watch', 'progress']);
 const MAX_BATCH = 50;
+const QUOTA_BLOCK_MS = 10 * 60 * 1000;
 
 let schemaReady = null;
+let quotaBlockedUntil = 0;
+
+function quotaBlocked() {
+  return Date.now() < quotaBlockedUntil;
+}
+
+function noteDatabaseError(error) {
+  if (error?.code === '53000') quotaBlockedUntil = Date.now() + QUOTA_BLOCK_MS;
+}
 
 function ensureSchema() {
   if (!schemaReady) {
@@ -75,9 +85,15 @@ async function insertEvents(events) {
   if (!events.length) return;
   const values = EVENT_COLUMNS.map((column) => events.map((event) => event[column]));
   const placeholders = EVENT_TYPES_SQL.map((type, index) => `$${index + 1}::${type}`).join(', ');
+  // Visits are deduplicated per visitor per day inside the insert so a page load
+  // costs a single round trip to the database.
   await pool.query(
     `INSERT INTO stream_analytics_events (${EVENT_COLUMNS.join(', ')})
-     SELECT * FROM UNNEST(${placeholders})`,
+     SELECT ${EVENT_COLUMNS.join(', ')} FROM UNNEST(${placeholders}) AS incoming(${EVENT_COLUMNS.join(', ')})
+     WHERE NOT (incoming.event_type = 'visit' AND EXISTS (
+       SELECT 1 FROM stream_analytics_events existing
+       WHERE existing.event_type = 'visit' AND existing.visitor_id = incoming.visitor_id AND existing.created_at >= CURRENT_DATE
+     ))`,
     values,
   );
 }
@@ -144,6 +160,9 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true }, { 'set-cookie': `${COOKIE}=${token()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800` });
     }
     if ((input.action === 'reset' || input.action === 'metrics') && !isAdmin(req)) return send(res, 401, { error: 'Unauthorized' });
+    if (quotaBlocked()) {
+      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' }, { 'retry-after': '3600' });
+    }
     await ensureSchema();
     if (input.action === 'event' || input.action === 'events') {
       const visitorId = readCookie(req, 'stream_visitor') || crypto.randomUUID();
@@ -155,12 +174,7 @@ export default async function handler(req, res) {
       const incoming = (Array.isArray(input.events) ? input.events : [input]).filter(Boolean).slice(0, MAX_BATCH);
       const events = incoming.map((item) => toEvent(item, visitorId, location)).filter(Boolean);
       if (!events.length) return send(res, 400, { error: 'No events' });
-      let pending = events;
-      if (events.some((event) => event.event_type === 'visit')) {
-        const existing = await pool.query(`SELECT 1 FROM stream_analytics_events WHERE event_type = 'visit' AND visitor_id = $1 AND created_at >= CURRENT_DATE LIMIT 1`, [visitorId]);
-        if (existing.rowCount > 0) pending = events.filter((event) => event.event_type !== 'visit');
-      }
-      await insertEvents(pending);
+      await insertEvents(events);
       return send(res, 200, { ok: true }, { 'set-cookie': visitorCookie });
     }
     if (input.action === 'reset') {
@@ -181,7 +195,8 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('[analytics]', error);
     if (error?.code === '53000') {
-      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' });
+      noteDatabaseError(error);
+      return send(res, 503, { error: 'The analytics database has exceeded its usage quota.' }, { 'retry-after': '3600' });
     }
     return send(res, 500, { error: 'Analytics unavailable' });
   }
